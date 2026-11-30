@@ -59,6 +59,21 @@ export const projects: readonly ProjectMeta[] = [
     load: () => import('./gravity-courier'),
   },
   {
+    slug: 'planet-eater',
+    title: 'Planet Eater',
+    description:
+      'Walk a procedural planet in first person and mine it, pickaxe first, until nothing is left. Sell, upgrade, dig deeper.',
+    tags: ['3D', 'first person', 'incremental'],
+    is3D: true,
+    thumbnail: {
+      // A planet with a bite taken out of it. Pure CSS.
+      background:
+        'radial-gradient(circle at 63% 38%, #05060f 0 13%, transparent 13.5%), radial-gradient(circle at 50% 50%, #5fb878 0 8%, #2f8f5a 15%, #6b5d52 22%, #3a2a20 27.5%, transparent 28%), radial-gradient(circle at 50% 50%, rgba(127,255,212,.25) 0 29%, transparent 31%), linear-gradient(160deg, #070b1d, #1a1035)',
+      alt: 'A small planet with a large chunk bitten out of it',
+    },
+    load: () => import('./planet-eater'),
+  },
+  {
     slug: 'waffle-tower',
     title: 'Waffle Tower',
     description:

@@ -13,6 +13,10 @@ spirit of neil.fun. Static site, hosted free on GitHub Pages.
   gravity slingshots. Daily shared route, trajectory forecast, ghost replays,
   synthesized audio, per-system leaderboards. Its planets and moons come from the
   Planet Forge generator.
+- **Planet Eater** (3D, first person): an incremental where you mine a whole planet.
+  Pick a planet size and seed, beam down from your ship, dig with a pickaxe then a
+  drill, sell everything aboard for credits, upgrade, repeat. The ground is a
+  deformable heightmap baked from the Planet Forge generator. Saves locally.
 - **Waffle Tower** (2D): a Canvas 2D stacking game with a local high-score list
   via `ScoreService`. Never loads three.js.
 
@@ -62,11 +66,16 @@ src/
       sim/               deterministic simulation, route planner, replay codec, verifier
       scene/             R3F scene: one fixed-step loop, interpolated rendering
       ui/                menu, HUD, results, touch controls
+    planet-eater/        3D first-person incremental
+      game/              terrain (deformable heightmap), materials, economy, player, save
+      scene/             MinerController (all 3D + per-frame logic), chunks, ground shader
+      ui/                title, ship panel, HUD
     waffle-tower/        2D: canvas engine, store
   shared/
     components/          ProjectRoute shell, Loader, ErrorBoundary, HighScores, WebGL fallback
     hooks/               reduced motion, WebGL2 detection (no three import), document title
     worlds/              world + moon + star-system generators, deterministic math (no three)
+    geometry/            equiangular cube-sphere math, TS port of the GLSL simplex noise
     three/               SceneCanvas, GLSL noise, worlds/ (PlanetBody, StarBody, Starfield,
                          OrbitRing, planet shaders). 3D projects only!
     router.tsx           ~1 KB hash router
@@ -196,11 +205,12 @@ refreshes always work.
 
 | Chunk                          | Budget               | Measured (gzip)                        |
 | ------------------------------ | -------------------- | -------------------------------------- |
-| Hub first load (JS)            | < 80 KB              | **70.4 KB**                            |
+| Hub first load (JS)            | < 80 KB              | **70.6 KB**                            |
 | Hub CSS                        | —                    | 1.6 KB                                 |
 | Shared 3D vendor (three + R3F) | "small as practical" | **238.5 KB** (910 KB raw)              |
-| `planet` (excl. shared vendor) | < 50 KB              | **12.9 KB** (incl. shared `worlds`)    |
-| `gravity-courier`              | < 50 KB              | **23.7 KB** (incl. shared `worlds`)    |
+| `planet` (excl. shared vendor) | < 50 KB              | **14.6 KB** (incl. shared `worlds`)    |
+| `gravity-courier`              | < 50 KB              | **23.2 KB** (incl. shared `worlds`)    |
+| `planet-eater`                 | < 50 KB              | **27.5 KB** (incl. shared `worlds`)    |
 | `waffle-tower`                 | < 50 KB              | **5.0 KB**, loads three-vendor: **no** |
 
 Project sizes include every chunk the project needs beyond the hub and the 3D vendor,
@@ -216,7 +226,10 @@ How chunks are split (`vite.config.ts → codeSplitting.groups`):
 - `three-vendor`: three, R3F, the drei pieces actually used, three-stdlib. Downloaded
   once, shared by every 3D project, prefetched when you hover a 3D card.
 - `worlds`: the shared world generator + 3D helpers (`src/shared/worlds`,
-  `src/shared/three`), used by Planet Forge and Gravity Courier.
+  `src/shared/three`, `src/shared/geometry`), used by every 3D project. Anything
+  shared code imports from `src/shared` must be in this group, or the bundler parks
+  it inside one project's chunk and every 3D project loads that project.
+  `npm run size` now fails if a project's graph reaches another project.
 - `p-<slug>`: one chunk per project.
 
 ---
@@ -259,6 +272,37 @@ order of `moonsForPlanet()`. `src/shared/worlds/physics.test.ts` snapshots it, s
 fails if a visual change accidentally alters gameplay, which would break every saved
 ghost and leaderboard. If you change physics on purpose, bump `REPLAY_VERSION` and
 update the snapshots (`npx vitest -u`).
+
+## Planet Eater: a planet you can dig
+
+The planet is a **radial heightmap on an equiangular cube-sphere** (6 faces,
+near-uniform cells, vertex-centred grids so face seams match):
+
+```
+radius(dir) = R · (1 + base(dir) · RELIEF) + micro(dir) − removal(dir)
+```
+
+- **base**: baked once at load by rendering the shared GLSL `terrain()` on the GPU
+  and reading it back (`shared/three/worlds/bakeHeights.ts`). One source of truth:
+  improve the generator and the walkable ground changes with it.
+- **micro**: walking-scale bumps (≈1 m / 0.3 m) the planet-scale generator lacks,
+  computed in TS so collision, meshes and mining agree exactly.
+- **removal**: metres dug, in sparse 64×64 tiles at 25 cm, allocated only where you
+  dig (a few KB per tile, saved to IndexedDB).
+
+Digging subtracts a sphere: every radial column it crosses is cut to the sphere's
+lower surface, so pits are open to the sky (no caves, by design). Removed volume
+is exact per column (Ω·(r₁³ − r₀³)/3) and split into materials by depth (soil,
+stone, basalt, mantle, core) plus ore veins from 3D noise. The ground shader draws
+the same layers and veins with the same noise (`shared/geometry/snoise.ts` is a
+line-for-line port of the GLSL), so what you see on a pit wall is what you earn.
+
+Rendering: ~24 m surface chunks with distance-based level of detail (≈37 cm quads
+up close), skirts to hide cracks, rebuilt instantly when dug; a coarse whole-planet
+mesh plus the shared clouds and atmosphere for the orbit view. Beaming hides the swap.
+
+Testing without pointer lock: add `?debug` to the URL to expose
+`window.__planetEater` (game, store, controls).
 
 ## Gravity Courier: how it stays deterministic
 

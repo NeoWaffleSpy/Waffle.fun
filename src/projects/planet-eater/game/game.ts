@@ -1,0 +1,120 @@
+import { Vector3 } from 'three';
+import type { Vec3 } from '../../../shared/geometry/cubeSphere';
+import { mulberry32 } from '../../../shared/random';
+import { hash32 } from '../../../shared/worlds/dmath';
+import { type WorldParams, worldFromSeed } from '../../../shared/worlds/world';
+import { type PlanetSize, REACH, SIZES } from './config';
+import { addCargo, cargoValue, newEconomy, type Economy, type ToolId, toolStats } from './economy';
+import { Player } from './player';
+import type { SaveGame } from './save';
+import { type CarveResult, PlanetTerrain } from './terrain';
+
+/** World for this game: the shared generator, minus cities (uninhabited by design). */
+export function minerWorld(seed: number): WorldParams {
+  return { ...worldFromSeed(seed), cities: 0 };
+}
+
+/**
+ * All mutable game state outside React: terrain, economy, player, tools.
+ * The scene drives it every frame; the UI reads snapshots through the store.
+ */
+export class Game {
+  readonly seed: number;
+  readonly size: PlanetSize;
+  readonly world: WorldParams;
+  readonly terrain: PlanetTerrain;
+  readonly economy: Economy;
+  readonly player = new Player();
+  /** Sea surface radius, or null when the planet has no ocean. */
+  readonly seaRadius: number | null;
+  landing: Vec3 | null;
+  tool: ToolId = 'pickaxe';
+  private cooldown = 0;
+
+  constructor(seed: number, size: PlanetSize, base: Float32Array, save: SaveGame | null) {
+    this.seed = seed;
+    this.size = size;
+    this.world = minerWorld(seed);
+    const spec = SIZES[size];
+    const rand = mulberry32(hash32(seed, 0x6f726573));
+    const veins: [number, number, number] = [rand() * 200, rand() * 200, rand() * 200];
+    this.terrain = new PlanetTerrain(spec.radius, spec.baseIntervals, base, veins);
+    let minH = Infinity;
+    for (const h of base) if (h < minH) minH = h;
+    this.seaRadius = minH < 0 ? spec.radius : null;
+    this.economy = save ? save.economy : newEconomy();
+    this.landing = save?.landing ?? null;
+    if (save) this.terrain.importEdits(save.tileKeys, save.tileData, save.removedVolume);
+  }
+
+  /** Fraction of the planet's volume eaten (0..1). */
+  get eaten(): number {
+    return this.terrain.removedVolume / this.terrain.totalVolume;
+  }
+
+  /** A dry landing spot: the saved one, or the first land found from a seeded scan. */
+  landingDir(): Vector3 {
+    if (this.landing) return new Vector3(...this.landing);
+    const rand = mulberry32(this.seed ^ 0x1a2b3c);
+    const R = this.terrain.radius;
+    for (let k = 0; k < 400; k++) {
+      const v = new Vector3(rand() * 2 - 1, rand() * 1.2 - 0.6, rand() * 2 - 1).normalize();
+      if (this.terrain.radiusAt(v.x, v.y, v.z) > R + 0.5) return v;
+    }
+    return new Vector3(0, 0.3, 1).normalize();
+  }
+
+  setLanding(dir: Vec3): void {
+    this.landing = dir;
+  }
+
+  selectTool(t: ToolId): boolean {
+    if (t === 'drill' && this.economy.upgrades.drill === 0) return false;
+    this.tool = t;
+    return true;
+  }
+
+  /**
+   * Advance tool timing; when `using` and ready, dig where the player looks.
+   * Returns the carve result (for chunk rebuilds + UI), or null.
+   */
+  useTool(dt: number, using: boolean): (CarveResult & { value: number }) | null {
+    this.cooldown = Math.max(0, this.cooldown - dt);
+    if (!using || this.cooldown > 0) return null;
+    const stats = toolStats(this.tool, this.economy.upgrades[this.tool]);
+    const eye = this.player.eye(new Vector3());
+    const dir = this.player.viewDir(new Vector3());
+    const hit = this.terrain.raycast([eye.x, eye.y, eye.z], [dir.x, dir.y, dir.z], REACH);
+    if (!hit) return null;
+    this.cooldown = stats.interval;
+    // Centre the brush a little inside the surface so each hit bites in.
+    const push = stats.radius * (this.tool === 'drill' ? 0.45 : 0.3);
+    const res = this.terrain.carve(
+      hit[0] + dir.x * push,
+      hit[1] + dir.y * push,
+      hit[2] + dir.z * push,
+      stats.radius,
+    );
+    if (res.volume <= 0) return null;
+    const before = cargoValue(this.economy);
+    addCargo(this.economy, res.mined);
+    return { ...res, value: cargoValue(this.economy) - before };
+  }
+
+  toSave(): SaveGame {
+    const { keys, data } = this.terrain.exportEdits();
+    const p = this.player.pos;
+    const len = p.length();
+    return {
+      version: 1,
+      seed: this.seed,
+      size: this.size,
+      economy: structuredClone(this.economy),
+      removedVolume: this.terrain.removedVolume,
+      tileKeys: keys,
+      tileData: data,
+      landing: len > 0 ? [p.x / len, p.y / len, p.z / len] : this.landing,
+      savedAt: Date.now(),
+    };
+  }
+}

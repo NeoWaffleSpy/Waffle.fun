@@ -122,8 +122,11 @@ export default defineConfig(({ mode }) => {
               },
               {
                 // Shared world generator + 3D helpers (Planet Forge, Gravity Courier…).
+                // Must include everything those modules import from src/shared,
+                // or Rolldown parks it in whichever project chunk uses it and
+                // every 3D project ends up loading that project.
                 name: 'worlds',
-                test: /[\\/]src[\\/]shared[\\/](worlds|three)[\\/]/,
+                test: /[\\/]src[\\/]shared[\\/](worlds|three|geometry)[\\/]/,
                 priority: 1,
               },
               {

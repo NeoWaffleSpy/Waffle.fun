@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { AdditiveBlending, BackSide, Color, type Mesh, ShaderMaterial, Vector3 } from 'three';
-import { type Palette, TERRAIN_TYPES, type WorldParams } from '../../worlds/world';
+import type { WorldParams } from '../../worlds/world';
 import {
   atmosphereFragment,
   atmosphereVertex,
@@ -10,28 +10,10 @@ import {
   planetFragment,
   planetVertex,
 } from './shaders';
+import { applyWorldUniforms, createWorldUniforms } from './worldUniforms';
 
 /** Default light direction (world space) when the caller has no star position. */
 const DEFAULT_SUN = new Vector3(1, 0.35, 0.7).normalize();
-
-/** Palette entry → shader uniform. Add a colour to Palette + here + the shader. */
-const PALETTE_UNIFORMS: Record<keyof Palette, string> = {
-  deep: 'uDeep',
-  shallow: 'uShallow',
-  beach: 'uBeach',
-  tundra: 'uTundra',
-  taiga: 'uTaiga',
-  grass: 'uGrass',
-  forest: 'uForest',
-  jungle: 'uJungle',
-  savanna: 'uSavanna',
-  desert: 'uDesert',
-  rock: 'uRock',
-  snow: 'uSnow',
-  city: 'uCity',
-  lights: 'uLights',
-  atmosphere: 'uAtmo',
-};
 
 // Phones get fewer noise octaves: per-pixel fBm is the dominant GPU cost.
 const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -54,6 +36,8 @@ export interface PlanetBodyProps {
   sunDirection?: Vector3;
   /** Visual spin in rad/s (0 = still). Clouds drift a bit faster. */
   spin?: number;
+  /** false = only clouds + atmosphere (a game renders its own surface mesh). */
+  showSurface?: boolean;
 }
 
 /**
@@ -70,6 +54,7 @@ export function PlanetBody({
   quality = 'high',
   sunDirection = DEFAULT_SUN,
   spin = 0,
+  showSurface = true,
 }: PlanetBodyProps) {
   const surface = useRef<Mesh>(null);
   const cloudMesh = useRef<Mesh>(null);
@@ -84,24 +69,7 @@ export function PlanetBody({
         vertexShader: planetVertex,
         fragmentShader: planetFragment,
         defines: { VERTEX_OCTAVES: low ? 4 : 5, FRAGMENT_OCTAVES: low ? 5 : 8 },
-        uniforms: {
-          uOffset: { value: new Vector3() },
-          uScale: { value: 1 },
-          uSeaLevel: { value: 0 },
-          uMountains: { value: 0.5 },
-          uTerrain: { value: 0 },
-          uWarp: { value: 0 },
-          uTemp: { value: 0 },
-          uHumid: { value: 0 },
-          uLife: { value: 1 },
-          uCities: { value: 0 },
-          uSunDir: { value: sunDirection },
-          uOceanGloss: { value: 1 },
-          uHasAtmo: { value: 1 },
-          ...Object.fromEntries(
-            Object.values(PALETTE_UNIFORMS).map((name) => [name, { value: new Color() }]),
-          ),
-        },
+        uniforms: { ...createWorldUniforms(), uSunDir: { value: sunDirection } },
       }),
     // sunDirection is applied in the effect below; don't rebuild for it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -145,23 +113,8 @@ export function PlanetBody({
     planetMat.uniforms.uSunDir!.value = sunDirection;
     cloudMat.uniforms.uSunDir!.value = sunDirection;
     atmoMat.uniforms.uSunDir!.value = sunDirection;
-    const u = planetMat.uniforms;
-    (u.uOffset!.value as Vector3).set(...world.offset);
-    u.uScale!.value = world.scale;
-    u.uSeaLevel!.value = world.seaLevel + seaShift;
-    u.uMountains!.value = world.mountains;
-    u.uTerrain!.value = TERRAIN_TYPES.indexOf(world.terrain);
-    u.uWarp!.value = world.warp;
-    u.uTemp!.value = world.temperature + tempShift;
-    u.uHumid!.value = world.humidity + humidShift;
-    u.uLife!.value = world.life;
-    u.uCities!.value = world.cities;
-    u.uOceanGloss!.value = world.oceanGloss;
-    u.uHasAtmo!.value = world.hasAtmosphere ? 1 : 0;
+    applyWorldUniforms(planetMat.uniforms, world, { seaShift, tempShift, humidShift });
     const c = world.colors;
-    for (const [key, name] of Object.entries(PALETTE_UNIFORMS) as [keyof Palette, string][]) {
-      (u[name]!.value as Color).set(c[key]);
-    }
     (cloudMat.uniforms.uOffset!.value as Vector3).set(...world.offset);
     cloudMat.uniforms.uCover!.value = world.cloudCover;
     (atmoMat.uniforms.uAtmo!.value as Color).set(c.atmosphere);
@@ -204,9 +157,11 @@ export function PlanetBody({
   const hasClouds = world.cloudCover > 0;
   return (
     <group>
-      <mesh ref={surface} material={planetMat}>
-        <icosahedronGeometry args={[1, detail]} />
-      </mesh>
+      {showSurface && (
+        <mesh ref={surface} material={planetMat}>
+          <icosahedronGeometry args={[1, detail]} />
+        </mesh>
+      )}
       {hasClouds && (
         <mesh ref={cloudMesh} material={cloudMat} scale={1.035}>
           <icosahedronGeometry args={[1, Math.max(8, Math.round(detail * 0.3))]} />

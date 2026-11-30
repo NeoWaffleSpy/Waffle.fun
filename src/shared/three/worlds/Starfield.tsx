@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
-import { BufferAttribute, BufferGeometry, Color } from 'three';
+import type { Ref } from 'react';
+import { BufferAttribute, BufferGeometry, Color, type PointsMaterial } from 'three';
 import { mulberry32 } from '../../random';
 
 interface Props {
@@ -8,10 +9,12 @@ interface Props {
   /** Stars are placed in a shell between radius and radius·2. */
   radius?: number;
   size?: number;
+  /** Lets a parent fade the stars per frame (e.g. day/night) without re-rendering. */
+  materialRef?: Ref<PointsMaterial>;
 }
 
 /** Seeded star field: thousands of points generated on the CPU in ~1 ms, zero downloads. */
-export function Starfield({ seed, count = 3000, radius = 40, size = 0.16 }: Props) {
+export function Starfield({ seed, count = 3000, radius = 40, size = 0.16, materialRef }: Props) {
   const geometry = useMemo(() => {
     const rand = mulberry32(seed ^ 0x9e3779b9);
     const pos = new Float32Array(count * 3);
@@ -42,7 +45,14 @@ export function Starfield({ seed, count = 3000, radius = 40, size = 0.16 }: Prop
 
   return (
     <points geometry={geometry} frustumCulled={false}>
-      <pointsMaterial size={size} vertexColors sizeAttenuation depthWrite={false} />
+      <pointsMaterial
+        ref={materialRef}
+        size={size}
+        vertexColors
+        sizeAttenuation
+        transparent
+        depthWrite={false}
+      />
     </points>
   );
 }

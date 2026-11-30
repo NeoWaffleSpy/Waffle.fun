@@ -93,6 +93,15 @@ for (const [, slug, is3D] of registry.matchAll(projectRe)) {
     console.error(`✗ 2D project "${slug}" pulls in the three-vendor chunk!`);
     failed = true;
   }
+  // Projects must never load each other (usually a shared module that isn't in
+  // a shared chunk group, so the bundler parks it inside one project's chunk).
+  for (const k of keys) {
+    const other = /^src\/projects\/([^/]+)\/index\.tsx$/.exec(k)?.[1];
+    if (other && other !== slug) {
+      console.error(`✗ Project "${slug}" loads project "${other}"'s chunk!`);
+      failed = true;
+    }
+  }
 }
 
 // ---- print
