@@ -9,9 +9,27 @@ import { Player } from './player';
 import type { SaveGame } from './save';
 import { type CarveResult, PlanetTerrain } from './terrain';
 
-/** World for this game: the shared generator, minus cities (uninhabited by design). */
+/** Planet types whose seas are drained in this game get a "dried" label. */
+const DRIED: Record<string, string> = {
+  'Ocean world': 'Dried ocean world',
+  Archipelago: 'Dried archipelago',
+};
+
+/**
+ * World for this game: the shared generator, uninhabited (no cities) and dry.
+ * Seas are drained: the basins stay (same shape as in Planet Forge) but there's
+ * no water to block the view or slow you down; seabeds are walkable and mineable.
+ */
 export function minerWorld(seed: number): WorldParams {
-  return { ...worldFromSeed(seed), cities: 0 };
+  const w = worldFromSeed(seed);
+  const dried = DRIED[w.archetype];
+  return {
+    ...w,
+    archetype: dried ?? w.archetype,
+    // No seas, little evaporation: drained worlds keep a third of their clouds.
+    cloudCover: dried ? w.cloudCover * 0.35 : w.cloudCover,
+    cities: 0,
+  };
 }
 
 /**
@@ -25,10 +43,10 @@ export class Game {
   readonly terrain: PlanetTerrain;
   readonly economy: Economy;
   readonly player = new Player();
-  /** Sea surface radius, or null when the planet has no ocean. */
-  readonly seaRadius: number | null;
   landing: Vec3 | null;
   tool: ToolId = 'pickaxe';
+  /** Headlamp: 'auto' lights it at dusk; F switches to manual on/off. */
+  lampMode: 'auto' | 'on' | 'off' = 'auto';
   private cooldown = 0;
 
   constructor(seed: number, size: PlanetSize, base: Float32Array, save: SaveGame | null) {
@@ -39,9 +57,6 @@ export class Game {
     const rand = mulberry32(hash32(seed, 0x6f726573));
     const veins: [number, number, number] = [rand() * 200, rand() * 200, rand() * 200];
     this.terrain = new PlanetTerrain(spec.radius, spec.baseIntervals, base, veins);
-    let minH = Infinity;
-    for (const h of base) if (h < minH) minH = h;
-    this.seaRadius = minH < 0 ? spec.radius : null;
     this.economy = save ? save.economy : newEconomy();
     this.landing = save?.landing ?? null;
     if (save) this.terrain.importEdits(save.tileKeys, save.tileData, save.removedVolume);
@@ -66,6 +81,11 @@ export class Game {
 
   setLanding(dir: Vec3): void {
     this.landing = dir;
+  }
+
+  /** F: flip the lamp to the opposite of what it's doing now (manual from then on). */
+  toggleLamp(currentlyOn: boolean): void {
+    this.lampMode = currentlyOn ? 'off' : 'on';
   }
 
   selectTool(t: ToolId): boolean {

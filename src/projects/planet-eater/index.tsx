@@ -62,11 +62,12 @@ export default function PlanetEater() {
     gameRef.current = game;
     // Opt-in inspection hook: ?debug in the URL (used for testing without pointer lock).
     if (game && new URLSearchParams(window.location.search).has('debug')) {
-      (window as unknown as Record<string, unknown>).__planetEater = {
+      const w = window as unknown as { __planetEater?: Record<string, unknown> };
+      w.__planetEater = Object.assign(w.__planetEater ?? {}, {
         game,
         store: useMinerStore,
         controls,
-      };
+      });
     }
   }, [game, controls]);
 
@@ -137,6 +138,7 @@ export default function PlanetEater() {
         else s.showToast('Buy a drill on the ship first');
       }
       if (e.code === 'KeyB' && !e.repeat) beamUp();
+      if (e.code === 'KeyF' && !e.repeat) g.toggleLamp(s.hud.lamp);
     };
     const onKeyUp = (e: KeyboardEvent) => {
       controls.keyUp(e.code);

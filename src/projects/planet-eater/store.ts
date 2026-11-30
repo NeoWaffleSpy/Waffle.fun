@@ -12,7 +12,8 @@ export interface Hud {
   eaten: number;
   /** Metres below the original surface at the player's feet. */
   depth: number;
-  underwater: boolean;
+  /** Headlamp currently lit. */
+  lamp: boolean;
   canReach: boolean;
 }
 
@@ -59,7 +60,7 @@ export const useMinerStore = create<MinerState>()((set) => ({
     tool: 'pickaxe',
     eaten: 0,
     depth: 0,
-    underwater: false,
+    lamp: false,
     canReach: false,
   },
   toasts: [],

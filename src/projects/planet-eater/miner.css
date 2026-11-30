@@ -396,3 +396,7 @@
   font-size: 0.8em;
   text-align: center;
 }
+.pe-tools .is-lit {
+  color: #ffe9b0;
+  box-shadow: 0 0 10px rgba(255, 233, 176, 0.35);
+}

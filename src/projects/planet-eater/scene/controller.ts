@@ -7,12 +7,12 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DirectionalLight,
+  PointLight,
   Group,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   type Object3D,
-  type PointsMaterial,
   Quaternion,
   type ShaderMaterial,
   SphereGeometry,
@@ -28,20 +28,22 @@ import { type Phase, useMinerStore } from '../store';
 import { ChunkManager, viewDistance } from './chunks';
 import { createGroundMaterial } from './groundMaterial';
 import { buildPatch } from './patch';
-import { createWaterMaterial } from './waterMaterial';
+import { createSkyMaterial } from './skyMaterial';
 
 const BEAM_SECONDS = 1.8;
 const DAY_SECONDS = 480;
-const NIGHT_SKY = new Color('#04050c');
+/** Not pitch black: the starry sky justifies a little light. */
+const NIGHT_HORIZON = new Color('#0b1022');
 const SUNSET = new Color('#ff8a4a');
 const ease = (t: number) => t * t * (3 - 2 * t);
 
-/** Scene objects owned by React components (PlanetBody, Starfield). */
+/** Scene objects owned by React components (the shared PlanetBody halo). */
 export interface ReactParts {
   atmo: Object3D | null;
-  stars: Object3D | null;
-  starMat: PointsMaterial | null;
 }
+
+/** The headlamp lights up automatically when it gets dark (F toggles it). */
+const LAMP_ON_BELOW_DAY = 0.4;
 
 /**
  * All of Planet Eater's 3D state and per-frame logic, outside React:
@@ -64,20 +66,25 @@ export class MinerController {
   private readonly audio: MinerAudio;
   private readonly R: number;
   private readonly ground: ShaderMaterial;
-  private readonly water: ShaderMaterial | null;
+  private readonly skyMat: ShaderMaterial;
+  private readonly skyMesh: Mesh;
   private readonly chunks: ChunkManager;
   private readonly orbitMeshes: Mesh[];
-  private readonly sun: Mesh;
   private readonly marker: Mesh;
   private readonly beam: Mesh;
   private readonly light = new DirectionalLight('#fff4e0', 2.2);
+  /** Lights the viewmodel tools; the ground's lamp is in its own shader. */
+  private readonly lampLight = new PointLight('#ffeecc', 0, 6, 2);
+  private lamp = 0;
+  private skyTime = 0;
   private readonly tools: { root: Group; pick: Group; drill: Group; bit: Mesh };
   private readonly disposables: { dispose: () => void }[] = [];
 
   private lastPhase: Phase = 'loading';
   private readonly trans = { start: 0, from: new Vector3(), to: new Vector3(), swapped: false };
   private orbitDirty = true;
-  private sunAngle = 0.7;
+  /** Time of day as the sun's angle (public so ?debug can jump to night). */
+  sunAngle = 0.7;
   private swing = 0;
   private hudTimer = 0;
   private reachTimer = 0;
@@ -102,22 +109,13 @@ export class MinerController {
     this.orbitMeshes = Array.from({ length: 6 }, () => new Mesh(undefined, this.ground));
     this.orbit.add(...this.orbitMeshes);
 
-    if (game.seaRadius !== null) {
-      this.water = createWaterMaterial(game.world, {
-        uSunDir: this.ground.uniforms.uSunDir!,
-        uFogColor: this.ground.uniforms.uFogColor!,
-        uFogDensity: this.ground.uniforms.uFogDensity!,
-      });
-      const sea = new Mesh(new SphereGeometry(game.seaRadius, 160, 120), this.water);
-      sea.renderOrder = 1;
-      this.root.add(sea);
-      this.disposables.push(this.water, sea.geometry);
-    } else {
-      this.water = null;
-    }
+    this.skyMat = createSkyMaterial(this.sunDir);
+    this.skyMesh = new Mesh(new SphereGeometry(1, 48, 24), this.skyMat);
+    this.skyMesh.frustumCulled = false;
+    this.skyMesh.renderOrder = -1;
+    this.root.add(this.skyMesh);
+    this.disposables.push(this.skyMat, this.skyMesh.geometry);
 
-    const sunMat = new MeshBasicMaterial({ color: '#fff2c8', toneMapped: false });
-    this.sun = new Mesh(new SphereGeometry(1, 24, 16), sunMat);
     const markerMat = new MeshBasicMaterial({ color: '#7fffd4', toneMapped: false });
     this.marker = new Mesh(new ConeGeometry(0.5, 1.4, 4), markerMat);
     this.marker.visible = false;
@@ -131,15 +129,8 @@ export class MinerController {
     });
     this.beam = new Mesh(new CylinderGeometry(R * 0.012, R * 0.02, 10, 16, 1, true), beamMat);
     this.beam.visible = false;
-    this.root.add(this.sun, this.marker, this.beam, this.light, this.light.target);
-    this.disposables.push(
-      sunMat,
-      markerMat,
-      beamMat,
-      this.sun.geometry,
-      this.marker.geometry,
-      this.beam.geometry,
-    );
+    this.root.add(this.marker, this.beam, this.light, this.light.target, this.lampLight);
+    this.disposables.push(markerMat, beamMat, this.marker.geometry, this.beam.geometry);
 
     this.tools = this.makeTools();
     this.root.add(this.tools.root);
@@ -216,10 +207,8 @@ export class MinerController {
     cam.near = surface ? 0.05 : this.R * 0.01;
     cam.far = surface ? Math.max(4000, this.R * 8) : this.R * 60;
     cam.updateProjectionMatrix();
-    if (!surface) {
-      this.ground.uniforms.uFogDensity!.value = 0;
-      st.scene.background = NIGHT_SKY;
-    }
+    if (!surface) this.ground.uniforms.uFogDensity!.value = 0;
+    st.scene.background = null;
   }
 
   private enterPhase(st: RootState, parts: ReactParts, p: Phase): void {
@@ -311,7 +300,7 @@ export class MinerController {
       const move = s.locked
         ? this.controls.move()
         : { forward: 0, right: 0, jump: false, sprint: false };
-      player.update(dt, move, game.terrain, game.seaRadius);
+      player.update(dt, move, game.terrain);
       cam.position.copy(player.eye(this.eye));
       cam.quaternion.copy(player.orientation(this.q));
 
@@ -329,33 +318,50 @@ export class MinerController {
       this.audio.setDrilling(game.tool === 'drill' && using && this.canReach);
     }
 
-    // ---- ground view: chunks, sky, fog
+    // ---- ground view: chunks, sky, fog, headlamp
     const onGround =
       s.phase === 'surface' || (beaming && this.trans.swapped === (s.phase === 'down'));
+    this.skyTime += dt;
+    const sky = this.skyMat.uniforms;
+    sky.uTime!.value = this.skyTime;
+    this.skyMesh.position.copy(cam.position);
+    let day = 0;
     if (onGround) {
       this.chunks.update(cam.position, 4);
       const up = this.view.copy(cam.position).normalize();
       const sunH = up.dot(this.sunDir);
-      const day = Math.min(1, Math.max(0, (sunH + 0.12) / 0.37));
-      const dayCol = new Color(game.world.colors.atmosphere).lerp(new Color('#ffffff'), 0.35);
-      this.sky.copy(NIGHT_SKY).lerp(dayCol, day * 0.85);
-      this.sky.lerp(SUNSET, Math.exp(-((sunH * 6) ** 2)) * 0.45);
-      if (player.underwater) this.sky.set(game.world.colors.deep).multiplyScalar(0.6);
-      st.scene.background = this.sky;
+      day = Math.min(1, Math.max(0, (sunH + 0.12) / 0.37));
+      const atmo = new Color(game.world.colors.atmosphere);
+      const horizon = atmo.clone().lerp(new Color('#ffffff'), 0.4);
+      (sky.uUp!.value as Vector3).copy(up);
+      (sky.uZenith!.value as Color).copy(atmo).multiplyScalar(0.62);
+      (sky.uHorizon!.value as Color).copy(horizon);
+      sky.uDay!.value = day * day * (3 - 2 * day);
+      sky.uTwilight!.value = Math.exp(-((sunH * 5) ** 2));
+      // Fog = the sky's horizon colour, so distant ground melts into the sky.
+      this.sky.copy(NIGHT_HORIZON).lerp(horizon, day * 0.9);
+      this.sky.lerp(SUNSET, Math.exp(-((sunH * 6) ** 2)) * 0.35);
       (this.ground.uniforms.uFogColor!.value as Color).copy(this.sky);
-      this.ground.uniforms.uFogDensity!.value = player.underwater
-        ? 0.09
-        : 2.2 / viewDistance(R, cam.position.length());
-      if (parts.starMat) parts.starMat.opacity = 1 - day;
-    } else if (parts.starMat) {
-      parts.starMat.opacity = 1;
+      this.ground.uniforms.uFogDensity!.value = 2.2 / viewDistance(R, cam.position.length());
+    } else {
+      // In orbit: always the starry night (plus the sun disc).
+      sky.uDay!.value = 0;
+      sky.uTwilight!.value = 0;
     }
-    parts.stars?.position.copy(cam.position);
 
-    // Sun disc far along the sun direction; light follows the camera.
-    const dist = onGround ? Math.max(2500, R * 5) : R * 30;
-    this.sun.position.copy(cam.position).addScaledVector(this.sunDir, dist);
-    this.sun.scale.setScalar(onGround ? dist * 0.02 : R * 1.5);
+    const wantLamp =
+      s.phase === 'surface' &&
+      (game.lampMode === 'auto' ? day < LAMP_ON_BELOW_DAY : game.lampMode === 'on');
+    this.lamp += ((wantLamp ? 1 : 0) - this.lamp) * Math.min(1, dt * 8);
+    const g = this.ground.uniforms;
+    g.uLamp!.value = this.lamp;
+    (g.uLampPos!.value as Vector3).copy(cam.position);
+    cam.getWorldDirection(g.uLampDir!.value as Vector3);
+    this.lampLight.position.copy(cam.position);
+    this.lampLight.intensity = this.lamp * 1.5;
+
+    // Sunlight on the tools fades at night.
+    this.light.intensity = 0.25 + 2 * day;
     this.light.position.copy(cam.position).addScaledVector(this.sunDir, 10);
     this.light.target.position.copy(cam.position);
 
@@ -408,7 +414,7 @@ export class MinerController {
           tool: game.tool,
           eaten: game.eaten,
           depth: this.sample.dug,
-          underwater: player.underwater,
+          lamp: this.lamp > 0.5,
           canReach: this.canReach,
         });
       }

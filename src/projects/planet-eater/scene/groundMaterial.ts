@@ -46,6 +46,11 @@ uniform float uFogDensity;
 uniform float uRadius;
 uniform vec3 uVeinOffset;
 uniform vec3 uSoil, uStone, uBasalt, uMantle, uCore, uCopper, uIron, uGold, uCrystal;
+uniform vec3 uLampPos;
+uniform vec3 uLampDir;
+uniform float uLamp;
+const vec3 NIGHT_AMBIENT = vec3(0.075, 0.085, 0.13);
+const vec3 LAMP_COLOR = vec3(1.0, 0.93, 0.8);
 varying vec3 vWorld;
 varying vec3 vN;
 varying float vH;
@@ -86,6 +91,20 @@ void main() {
   float cityMask;
   vec3 col = surfaceColor(up, vH, n, up, spec, cityMask);
 
+  // Dry planet: former seas are exposed seabeds (sand → rock with depth,
+  // salt crusts in the shallows) instead of water.
+  if (vH < 0.0) {
+    float depth = clamp(-vH * 3.0, 0.0, 1.0);
+    vec3 bed = mix(uBeach * 0.85, uRock * 0.8, smoothstep(0.02, 0.35, depth));
+    // Deepest basins: dark silt with a hint of the old sea's colour.
+    bed = mix(bed, mix(uRock, uDeep, 0.35) * 0.6, smoothstep(0.5, 1.0, depth));
+    float mottle = snoise(vWorld * 0.03) * 0.5 + 0.5;
+    bed *= 0.85 + 0.3 * mottle;
+    float salt = smoothstep(0.6, 0.8, snoise(vWorld * 0.11) * 0.5 + 0.5)
+               * (1.0 - smoothstep(0.0, 0.15, depth));
+    col = mix(bed, vec3(0.86, 0.84, 0.78), salt * 0.45);
+  }
+
   float dug = smoothstep(0.04, 0.2, vDug);
   float glow = 0.0;
   if (dug > 0.001) {
@@ -100,9 +119,21 @@ void main() {
   vec3 L = normalize(uSunDir);
   float day = smoothstep(-0.12, 0.25, dot(up, L));
   float diffuse = max(dot(n, L), 0.0);
-  vec3 ambient = mix(vec3(0.025, 0.03, 0.05), uAtmo * 0.28 * uHasAtmo + 0.07, day);
+  // Night never goes fully black: cool starlight ambient (the sky justifies it).
+  vec3 ambient = mix(NIGHT_AMBIENT, uAtmo * 0.28 * uHasAtmo + 0.07, day);
   vec3 lit = col * (ambient + diffuse * day * 1.05);
   lit += col * glow;
+
+  // Headlamp: a cone from the eye along the view, inverse-square falloff.
+  if (uLamp > 0.001) {
+    vec3 toP = vWorld - uLampPos;
+    float d = length(toP);
+    vec3 l = toP / max(d, 1e-4);
+    float cone = smoothstep(0.80, 0.94, dot(l, uLampDir));
+    float atten = 1.0 / (1.0 + 0.035 * d * d);
+    float lambert = max(dot(n, -l), 0.0);
+    lit += col * LAMP_COLOR * uLamp * atten * (cone * lambert * 1.7 + 0.05);
+  }
 
   float dist = length(vWorld - cameraPosition);
   float fog = 1.0 - exp(-uFogDensity * dist);
@@ -133,6 +164,9 @@ export function createGroundMaterial(
       uFogDensity: { value: 0 },
       uRadius: { value: radius },
       uVeinOffset: { value: new Vector3(...veinOffset) },
+      uLampPos: { value: new Vector3() },
+      uLampDir: { value: new Vector3(0, 0, -1) },
+      uLamp: { value: 0 },
       uSoil: mat('soil'),
       uStone: mat('stone'),
       uBasalt: mat('basalt'),

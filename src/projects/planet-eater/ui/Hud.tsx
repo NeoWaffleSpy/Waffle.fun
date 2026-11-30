@@ -45,6 +45,9 @@ export function Hud({ drillOwned }: Props) {
         >
           <kbd>2</kbd> Drill{drillOwned ? '' : ' (buy on ship)'}
         </span>
+        <span className={hud.lamp ? 'is-lit' : undefined}>
+          <kbd>F</kbd> Lamp {hud.lamp ? 'on' : 'off'}
+        </span>
       </div>
 
       <p className="pe-hint">
@@ -62,8 +65,8 @@ export function Hud({ drillOwned }: Props) {
             <kbd>S</kbd>
             <kbd>D</kbd> move · mouse look · <kbd>Space</kbd> jump · <kbd>Shift</kbd> run
             <br />
-            hold click to mine · <kbd>1</kbd>/<kbd>2</kbd> tools · <kbd>B</kbd> beam up ·{' '}
-            <kbd>Esc</kbd> release mouse
+            hold click to mine · <kbd>1</kbd>/<kbd>2</kbd> tools · <kbd>F</kbd> headlamp ·{' '}
+            <kbd>B</kbd> beam up · <kbd>Esc</kbd> release mouse
           </p>
         </div>
       )}

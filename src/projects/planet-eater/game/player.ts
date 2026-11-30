@@ -26,7 +26,6 @@ export class Player {
   readonly forward = new Vector3();
   pitch = 0;
   onGround = false;
-  underwater = false;
 
   placeAt(dir: Vector3, terrain: PlanetTerrain): void {
     const d = dir.clone().normalize();
@@ -52,14 +51,13 @@ export class Player {
     this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - dy));
   }
 
-  update(dt: number, input: MoveInput, terrain: PlanetTerrain, seaRadius: number | null): void {
+  update(dt: number, input: MoveInput, terrain: PlanetTerrain): void {
     const up = this.up.clone();
     // Keep forward tangent (planet curvature rotates "up" as we move).
     this.forward.sub(tmp2.copy(up).multiplyScalar(this.forward.dot(up))).normalize();
     const right = new Vector3().crossVectors(this.forward, up).normalize();
 
-    this.underwater = seaRadius !== null && this.pos.length() + EYE_HEIGHT * 0.6 < seaRadius;
-    const speed = (input.sprint ? SPRINT_SPEED : WALK_SPEED) * (this.underwater ? 0.5 : 1);
+    const speed = input.sprint ? SPRINT_SPEED : WALK_SPEED;
     const wish = new Vector3()
       .addScaledVector(this.forward, input.forward)
       .addScaledVector(right, input.right);
@@ -69,13 +67,11 @@ export class Player {
     // Split velocity into radial + tangential; steer the tangential part.
     const radial = this.vel.dot(up);
     const tangential = this.vel.clone().addScaledVector(up, -radial);
-    const control = this.onGround || this.underwater ? 12 : 2.5;
+    const control = this.onGround ? 12 : 2.5;
     tangential.lerp(wish, Math.min(1, control * dt));
 
-    let vr = radial - GRAVITY * (this.underwater ? 0.25 : 1) * dt;
+    let vr = radial - GRAVITY * dt;
     if (input.jump && this.onGround) vr = JUMP_SPEED;
-    if (input.jump && this.underwater) vr = Math.max(vr, 2.5);
-    if (this.underwater) vr *= 1 - Math.min(1, 2 * dt); // water drag
 
     const before = this.pos.clone();
     const groundBefore = terrain.radiusAt(before.x, before.y, before.z);
