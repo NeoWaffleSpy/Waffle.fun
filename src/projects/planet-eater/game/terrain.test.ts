@@ -166,3 +166,40 @@ describe('micro relief', () => {
     expect(p.radiusAt(0, 0, 1)).toBe(far);
   });
 });
+
+describe('depth limits', () => {
+  it('never cuts below the tool floor and reports hitting it', () => {
+    const p = flatPlanet();
+    const floor = R - 1.2;
+    let hit = false;
+    for (let k = 0; k < 10; k++) {
+      const r = p.radiusAt(0, 1, 0);
+      const res = p.carve(0, r - 0.3, 0, 0.8, floor);
+      hit ||= res.hitFloor;
+    }
+    expect(p.radiusAt(0, 1, 0)).toBeGreaterThanOrEqual(floor - 1e-3);
+    expect(hit).toBe(true);
+  });
+
+  it('keeps the core intact, even with legacy saves that dug past it', () => {
+    const p = flatPlanet();
+    expect(p.coreRadius).toBeCloseTo(R * 0.2, 9);
+    // A pre-core save: removal deeper than the whole planet.
+    const { keys, data } = (() => {
+      const q = flatPlanet();
+      q.carve(0, R, 0, 1);
+      return q.exportEdits();
+    })();
+    data.fill(10_000);
+    p.importEdits(keys, data, 0);
+    expect(p.radiusAt(0, 1, 0)).toBeCloseTo(p.coreRadius, 6);
+  });
+
+  it('refuses (instantly) a brush that would reach the planet centre', () => {
+    const p = flatPlanet();
+    const t0 = performance.now();
+    const res = p.carve(0, 1, 0, 5);
+    expect(res.volume).toBe(0);
+    expect(performance.now() - t0).toBeLessThan(20);
+  });
+});

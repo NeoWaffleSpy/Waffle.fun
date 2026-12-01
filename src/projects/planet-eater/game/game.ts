@@ -114,8 +114,9 @@ export class Game {
       hit[1] + dir.y * push,
       hit[2] + dir.z * push,
       stats.radius,
+      this.terrain.radius * stats.floor,
     );
-    if (res.volume <= 0) return null;
+    if (res.volume <= 0) return res.hitFloor ? { ...res, value: 0 } : null;
     const before = cargoValue(this.economy);
     addCargo(this.economy, res.mined);
     return { ...res, value: cargoValue(this.economy) - before };

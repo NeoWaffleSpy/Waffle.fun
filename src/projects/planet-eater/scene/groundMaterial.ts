@@ -129,10 +129,10 @@ void main() {
     vec3 toP = vWorld - uLampPos;
     float d = length(toP);
     vec3 l = toP / max(d, 1e-4);
-    float cone = smoothstep(0.80, 0.94, dot(l, uLampDir));
-    float atten = 1.0 / (1.0 + 0.035 * d * d);
+    float cone = smoothstep(0.76, 0.93, dot(l, uLampDir));
+    float atten = 1.0 / (1.0 + 0.022 * d * d);
     float lambert = max(dot(n, -l), 0.0);
-    lit += col * LAMP_COLOR * uLamp * atten * (cone * lambert * 1.7 + 0.05);
+    lit += col * LAMP_COLOR * uLamp * atten * (cone * lambert * 2.6 + 0.07);
   }
 
   float dist = length(vWorld - cameraPosition);

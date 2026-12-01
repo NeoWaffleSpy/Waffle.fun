@@ -77,6 +77,7 @@ export class MinerController {
   private readonly lampLight = new PointLight('#ffeecc', 0, 6, 2);
   private lamp = 0;
   private skyTime = 0;
+  private lastLimitToast = 0;
   private readonly tools: { root: Group; pick: Group; drill: Group; bit: Mesh };
   private readonly disposables: { dispose: () => void }[] = [];
 
@@ -306,7 +307,13 @@ export class MinerController {
 
       const using = s.locked && this.controls.mouseDown;
       const res = game.useTool(dt, using);
-      if (res) {
+      if (res?.hitFloor && res.volume < 0.01 && performance.now() - this.lastLimitToast > 2000) {
+        this.lastLimitToast = performance.now();
+        s.showToast(
+          this.atCore() ? 'The core is too hard to mine' : 'Too deep for this tool: upgrade it',
+        );
+      }
+      if (res && res.volume > 0) {
         this.chunks.markDirty(res.dirty);
         this.orbitDirty = true;
         if (game.tool === 'pickaxe') {
@@ -358,7 +365,7 @@ export class MinerController {
     (g.uLampPos!.value as Vector3).copy(cam.position);
     cam.getWorldDirection(g.uLampDir!.value as Vector3);
     this.lampLight.position.copy(cam.position);
-    this.lampLight.intensity = this.lamp * 1.5;
+    this.lampLight.intensity = this.lamp * 2.2;
 
     // Sunlight on the tools fades at night.
     this.light.intensity = 0.25 + 2 * day;
@@ -419,6 +426,13 @@ export class MinerController {
         });
       }
     }
+  }
+
+  /** Is the player's view ray ending at the core (vs a tool depth limit)? */
+  private atCore(): boolean {
+    const t = this.game.terrain;
+    const p = this.game.player.pos;
+    return p.length() < t.coreRadius + 6;
   }
 
   dispose(): void {

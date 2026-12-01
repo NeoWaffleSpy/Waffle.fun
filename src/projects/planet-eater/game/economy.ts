@@ -45,15 +45,25 @@ export interface ToolStats {
   radius: number;
   /** Seconds between hits. */
   interval: number;
+  /** Deepest it can dig, as a fraction of the planet radius (r / R). */
+  floor: number;
 }
 
 export function toolStats(tool: ToolId, level: number): ToolStats {
   if (tool === 'pickaxe') {
     const l = Math.max(1, level);
-    return { radius: [0, 0.5, 0.65, 0.8, 1.0][l]!, interval: [0, 0.45, 0.42, 0.34, 0.3][l]! };
+    return {
+      radius: [0, 0.5, 0.65, 0.8, 1.0][l]!,
+      interval: [0, 0.45, 0.42, 0.34, 0.3][l]!,
+      floor: 0.95,
+    };
   }
   const l = Math.max(1, level);
-  return { radius: [0, 0.85, 1.15, 1.5][l]!, interval: [0, 0.12, 0.1, 0.08][l]! };
+  return {
+    radius: [0, 0.85, 1.15, 1.5][l]!,
+    interval: [0, 0.12, 0.1, 0.08][l]!,
+    floor: [0, 0.92, 0.88, 0.84][l]!,
+  };
 }
 
 export interface Economy {
@@ -79,6 +89,11 @@ export function cargoValue(e: Economy): number {
   let total = 0;
   for (const id of MATERIAL_ORDER) total += (e.cargo[id] ?? 0) * MATERIALS[id].value;
   return Math.floor(total);
+}
+
+/** How many metres below sea level a tool can reach on a planet of radius R. */
+export function toolDepth(tool: ToolId, level: number, radius: number): number {
+  return Math.round((1 - toolStats(tool, level).floor) * radius);
 }
 
 /** Sell everything aboard. Returns credits earned. */

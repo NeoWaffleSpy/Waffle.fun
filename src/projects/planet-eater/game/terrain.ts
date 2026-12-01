@@ -7,7 +7,7 @@ import {
   faceToDir,
   type Vec3,
 } from '../../../shared/geometry/cubeSphere';
-import { EDIT_CELL, RELIEF, TILE } from './config';
+import { CORE_FRACTION, EDIT_CELL, RELIEF, TILE } from './config';
 import { type MaterialId, materialAt } from './materials';
 import { snoise3 } from '../../../shared/geometry/snoise';
 
@@ -23,6 +23,8 @@ export interface DirtyRect {
 export interface CarveResult {
   /** Cubic metres removed. */
   volume: number;
+  /** True when the dig depth limit (tool floor or core) stopped the cut. */
+  hitFloor: boolean;
   mined: Partial<Record<MaterialId, number>>;
   dirty: DirtyRect[];
 }
@@ -61,6 +63,8 @@ export class PlanetTerrain {
   readonly baseN: number;
   readonly editN: number;
   readonly totalVolume: number;
+  /** Nothing is ever below this radius: the unmineable core. */
+  readonly coreRadius: number;
   readonly veinOffset: readonly [number, number, number];
   removedVolume = 0;
 
@@ -88,6 +92,7 @@ export class PlanetTerrain {
     this.editN = Math.round((radius * FACE_ANGLE) / EDIT_CELL);
     this.tilesPerSide = Math.ceil((this.editN + 1) / TILE);
     this.totalVolume = (4 / 3) * Math.PI * radius ** 3;
+    this.coreRadius = radius * CORE_FRACTION;
   }
 
   // ---------- sampling ----------
@@ -170,7 +175,8 @@ export class PlanetTerrain {
     const dug = this.removal(f, s, t);
     out.h = h;
     out.dug = dug;
-    out.radius = Math.max(0, this.baseRadius(h, d[0], d[1], d[2]) - dug);
+    // Never below the core (also repairs saves from before the core existed).
+    out.radius = Math.max(this.coreRadius, this.baseRadius(h, d[0], d[1], d[2]) - dug);
     return out;
   }
 
@@ -188,16 +194,22 @@ export class PlanetTerrain {
     const h = this.baseH(f, this.st.s, this.st.t);
     const inv = 1 / Math.sqrt(x * x + y * y + z * z);
     const base = this.baseRadius(h, x * inv, y * inv, z * inv);
-    return Math.max(0, base - this.removal(f, this.st.s, this.st.t));
+    return Math.max(this.coreRadius, base - this.removal(f, this.st.s, this.st.t));
   }
 
   // ---------- editing ----------
 
-  /** Remove a sphere of radius `brush` centred at world point c. */
-  carve(cx: number, cy: number, cz: number, brush: number): CarveResult {
-    const result: CarveResult = { volume: 0, mined: {}, dirty: [] };
+  /**
+   * Remove a sphere of radius `brush` centred at world point c, never cutting
+   * below radius `floor` (the tool's depth limit; never below the core).
+   */
+  carve(cx: number, cy: number, cz: number, brush: number, floor = 0): CarveResult {
+    const result: CarveResult = { volume: 0, mined: {}, dirty: [], hitFloor: false };
     const cl = Math.sqrt(cx * cx + cy * cy + cz * cz);
-    if (cl < 1e-6) return result;
+    // Safety: a brush that reaches the planet's centre would hit every column
+    // on the planet (millions of samples). Tools can't get there anyway.
+    if (cl < brush * 2) return result;
+    const minR = Math.max(floor, this.coreRadius);
     const dx = cx / cl;
     const dy = cy / cl;
     const dz = cz / cl;
@@ -244,9 +256,11 @@ export class PlanetTerrain {
           if (b <= 0) continue;
           const disc = b * b - c2;
           if (disc <= 0) continue;
-          const low = Math.max(0, b - Math.sqrt(disc));
+          const cut = b - Math.sqrt(disc);
+          const low = Math.max(minR, cut);
           const baseR = this.baseRadius(this.baseH(f, s, t), dir[0], dir[1], dir[2]);
           const cur = baseR - this.editGet(f, i, j);
+          if (cut < minR && cur <= minR + 0.05) result.hitFloor = true;
           // Skip sub-0.1 mm changes: float32 rounding noise, not digging.
           if (cur - low < 1e-4) continue;
 

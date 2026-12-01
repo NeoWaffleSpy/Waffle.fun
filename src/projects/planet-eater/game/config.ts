@@ -19,6 +19,12 @@ export const SIZES: Record<PlanetSize, SizeSpec> = {
 /** Terrain relief: surface radius = R · (1 + h · RELIEF), same as Planet Forge. */
 export const RELIEF = 0.08;
 
+/**
+ * The core: a sphere of this fraction of the radius that no tool can dig into.
+ * Only the endgame machine (later phase) destroys it, finishing the planet.
+ */
+export const CORE_FRACTION = 0.2;
+
 /** Resolution of player edits (metres per sample). */
 export const EDIT_CELL = 0.25;
 

@@ -48,7 +48,7 @@ vec3 starLayer(vec3 d, float scale, float density, float bright) {
   if (h.x > density) return vec3(0.0);
   vec3 pos = 0.2 + 0.6 * hash33(cell + 17.0);
   float dist = length(fract(p) - pos);
-  float size = mix(0.07, 0.2, h.y * h.y * h.y);
+  float size = mix(0.11, 0.27, h.y * h.y * h.y);
   float core = smoothstep(size, 0.0, dist);
   float twinkle = 0.78 + 0.22 * sin(uTime * (0.8 + h.z * 3.0) + h.y * 40.0);
   vec3 tint = h.z < 0.18 ? vec3(1.0, 0.82, 0.62) : h.z > 0.82 ? vec3(0.72, 0.82, 1.0) : vec3(1.0);

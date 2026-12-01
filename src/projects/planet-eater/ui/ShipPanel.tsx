@@ -4,6 +4,7 @@ import {
   cargoValue,
   nextUpgrade,
   sellAll,
+  toolDepth,
   UPGRADE_ORDER,
   UPGRADES,
 } from '../game/economy';
@@ -28,6 +29,7 @@ export function ShipPanel({ game, onBeamDown, onSaveQuit, onSold, onBought, onTo
   const landingPicked = useMinerStore((s) => s.landingPicked);
   const muted = useMinerStore((s) => s.muted);
   const e = game.economy;
+  const R = game.terrain.radius;
   const cargo = cargoValue(e);
   const held = MATERIAL_ORDER.filter((id) => (e.cargo[id] ?? 0) > 0.0005);
 
@@ -94,7 +96,14 @@ export function ShipPanel({ game, onBeamDown, onSaveQuit, onSold, onBought, onTo
                   <small>
                     {level === 0 ? 'Not owned' : `Lv ${String(level)} · ${current?.desc ?? ''}`}
                   </small>
-                  {next && <small className="pe-next">Next: {next.desc}</small>}
+                  {level > 0 && (
+                    <small>Digs down to {toolDepth(id, level, R)} m below sea level</small>
+                  )}
+                  {next && (
+                    <small className="pe-next">
+                      Next: {next.desc} · {toolDepth(id, level + 1, R)} m
+                    </small>
+                  )}
                 </div>
                 {next ? (
                   <button
